@@ -44,9 +44,12 @@ It makes use of a google sheet as "database", where new metrology measurements c
 
 # Usage
 
-As of metroloshiny v0.2.2, it can be used for the visualisation of:
+As of metroloshiny v0.2.7, it can be used for the visualisation of:
 - PSF measurements
-- Light source power measurements
+- Light source power measurements (e.g. at the objective)
+- Short/**Long** term light source power measurements, e.g.:
+   - Stability for continuous switch on for 30 min
+   - Stability for simulation of time-lapses (on/off cycles over 2h)
 - Field Uniformity and Distortion
 
 The welcome page (server-address:3838) provides links to the different visualisation apps as well as the upload app.
@@ -114,6 +117,24 @@ Supported are only integer light power percentages. Floating point numbers will 
 7. Provide the upload password
 6. By pressing the upload button, the data will be written to the google spreadsheet
 
+### Data upload for long and short term power measurements
+
+Intended for light intensity measurements over time, to simulate e.g. a time-lapse or to check the light source stability over an extended period of time (e.g. 10min measured at intervals of 2 seconds).
+
+Uploads are possible for:
+- `.csv` files created with the Thorlabs power meter [example file](./example_files/power_long_short_term_thorlabs_examples/example_Long_Stability_355nm_d20261021.csv).
+
+Upload step-by-step guide:
+
+1. Select the Metrology Category: `Long term power`
+2. Select the `Upload multiple CSVs` tab
+2. Select the file(s) using the file selection dialog
+  - a preview of the plot will be shown
+3. Using the numeric input, you can remove values below a certain power
+4. Specify the site, microscopy, objective, etc. (Microscope entries)
+7. Provide the upload password
+6. By pressing the upload button, the data will be written to the google spreadsheet
+
 ### Data upload for field uniformity and distortion
 
 Information on how to analyze images on OMERO will follow.
@@ -151,7 +172,7 @@ Different cards will give you graphs and additional filtering options.
 
 Most graphs are interactive ([plotly plots](https://plotly.com/examples/)):
 - with hover-over information
-- highlight specific entries via the legend
+- highlight specific entries via selection in the legend
 
 ----
 
@@ -163,16 +184,14 @@ An google sheet document is required.
 
 The document requires specific sheet names and the column names should not be modified either.
 
-An example can be found in `example_files/metroloshiny_data_example.xlsx`. I.e. copy it to your google drive.
+An example can be found in [`example_files/metroloshiny_data_example.xlsx`](./example_files/metroloshiny_data_example.xlsx). I.e. copy it to your google drive.
 
-Make sure that all sheets already contain at least one entry.
-
-The first sheet entry for a new "site" should be done manually within the sheet.
+There is also a sheet for objectives (`objective_db`), which can serve as a "database" for your objectives. For each objective you can assign an ID number (e.g. "ID3" or "IDNikon001"). These IDs can be used to show objective information directly from within the apps.
 
 > [!NOTE]
 > - The sheet names may not be changed.
 > - The first (common) column names may not be changed (e.g. Site, Microscope, Objective, Info, Channel, FWHM, ...)
-> - Date columns must be in format YYYYmmdd (there may be more text after that)
+> - Date columns must be in format YYYYmmdd (more text may be included after the date)
 
 ## Google service account
 
@@ -258,8 +277,13 @@ pixi run playwright
 ```
 
 There are 2 different kind of tests:
-1. General pytest executed with `pixi run test` (or during committing)
-2. Manual test executed with `pixi run manual` (**not** during committing), for tests that rely on e.g. connecting to OMERO.
+1. General pytest executed with `pixi run test` (and during committing)
+2. Manual test executed with `pixi run manual` (**also** during committing), for tests that rely on e.g. connecting to OMERO.
+   - The "manual" tests are data specific and run using the [metroloshiny_data_example.xlsx](./example_files/metroloshiny_data_example.xlsx), which needs to be manually adjusted for your data.
+
+>[!NOTE]
+>
+> `pre-commit` is used, which runs both kinds of tests ("test" & and "manual"). The "manual" tests are data specific, and may be switched-off by commenting the pre-commit hook "pytest-apps".
 
 <!--
 Commit changes:
@@ -326,17 +350,12 @@ Edit the file `/etc/shiny-server/shiny-server.conf` (root privileges are require
 
 NB: the python environment will be set up as described in the next section.
 
-In addition it may/should `run_as` my username (`shiny`, did not work for me, maybe also as `ubuntu` might work...).
-
-<!--
-# Use specific python to run shiny apps
-python /users/stud/s/sautlo01/shiny_test/.pixi/envs/default/bin/python;
--->
+In addition, it may/should `run_as` your username (`run_as shiny` did not work for me, `run_as ubuntu` might work but I did not check).
 
 Example `shiny-server.conf`:
 ```bash
 # Use specific python to run shiny apps
-python /users/path/to/repo/.pixi/envs/default/bin/python;
+python /path/to/repo/.pixi/envs/default/bin/python;
 
 # Instruct Shiny Server to run applications as the user "shiny", or better your user name
 #run_as shiny;
@@ -381,7 +400,7 @@ pixi install
 
 Once metroloshiny is online, you can set the metroloshiny settings in the Settings app.
 
-The Settings app can be accessed via the metroloshiny landing page (server-address:3838), and clicking on the gear icon.
+The Settings app can be accessed via the metroloshiny landing page (`server-address:3838`), and clicking on the gear icon.
 
 On new instances, you will be asked to set a 'Settings password'. This password is for accessing and modifying the metroloshiny settings.
 
@@ -403,6 +422,7 @@ To save / update the settings, make sure to check the individual sections by cli
 
 > [!CAUTION]
 > All settings are saved to `/path/to/metroloshiny/data/private_data.csv`.
+> Settings and passwords are not encrypted.
 
 > [!TIP]
 > Place the service_account.json in `/path/to/metroloshiny/data`, and specify the `Path to Service Account JSON file` accordingly.
