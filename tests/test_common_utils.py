@@ -308,5 +308,23 @@ def test_identify_time_format():
     assert tform == "%H-%M:%S"
 
 
+def test_get_delta_t_median():
+    """Test the get_delta_t_median() function."""
+    a = list(range(0, 100, 2))
+    median = cu.get_delta_t_median(a)
+    assert median == 2
+
+    b = [x + np.random.randint(-5, 5) / 10 for x in a]
+    median = cu.get_delta_t_median(b)
+    assert round(median) == 2
+
+    # Check errors for string arrays
+    b = [str(x) for x in a]
+    with pytest.raises(
+        TypeError, match=r"Time-points must be of type int or float"
+    ):
+        cu.get_delta_t_median(b)
+
+
 if __name__ == "__main__":
     pass

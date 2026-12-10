@@ -881,5 +881,30 @@ def identify_time_format(text: str) -> str:
     return dform
 
 
+def get_delta_t_median(time_points: list) -> float:
+    """Get the median ∆T from a list of time-points.
+
+    Parameters
+    ----------
+    time_points : list (e.g. of floats)
+        List of a time-point sequence (e.g. seconds as floats)
+
+    Returns
+    -------
+    float
+        Median ∆T
+    """
+    for t in time_points:
+        if not isinstance(t, (int, float)):
+            raise TypeError(
+                f"Time-points must be of type int or float: got {t} of type {type(t)}"
+            )
+    delta_t = []
+    for i in range(1, len(time_points)):
+        delta_t.append(time_points[i] - time_points[i - 1])
+
+    return float(np.median(delta_t))
+
+
 if __name__ == "__main__":
     pass
