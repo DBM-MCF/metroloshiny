@@ -3,9 +3,11 @@
 import os
 from datetime import datetime
 
+import numpy as np
 import pandas as pd
 
 from metroloshiny.utils.common_utils import (
+    get_delta_t_median,
     identify_date_format,
     identify_time_format,
 )
@@ -86,6 +88,157 @@ def get_power_measurement(path: str) -> tuple[str, pd.DataFrame]:
 
     else:
         raise NotImplementedError(f"Your file type is not implemented: {path}")
+
+
+def get_long_term_power_measurement_nis(path: str) -> dict:
+    """Get the long term power measurements from a NIS xlsx.
+
+    The xlsx file is very similar to the one for the power measurement
+    at objective one (see function: `read_nis_job_xlsx()`).
+    Measurement JOB automation adapted from the one Tom Lumen.
+
+    Calculates the median ∆t between measurement time-points,
+    rounds to integer, and resets the time-points accordingly.
+
+    Parameters
+    ----------
+    path : str
+        Path to file
+
+    Returns
+    -------
+    dict
+        - key = objective
+        - values = tuple[list[pd.Dataframe], list[str], list[int], list[float]]:
+        - List[pd.DataFrame] with columns: Time (s) and Power (wM)
+        - list[str]: dates YYYYMMDD
+        - list[int]: wavelengths in nm
+        - float: Measurement interval in seconds
+
+    Raises
+    ------
+    IOError
+        - If pah is not a str
+    NotImplementedError
+        - If not an .xlsx file
+        - If the .xlsx file is not in the expected format
+    RuntimeError
+        - If an excel file has the same objective name on multiple sheets
+    """
+    # Sanity test
+    if not isinstance(path, str):
+        raise IOError("Only string paths are supported.")
+    # Only support csv files
+    if not path.endswith(".xlsx"):
+        raise NotImplementedError(
+            "Reading NIS JOBs power measurement only implemented for excel files."
+        )
+
+    # Read file and determine the number of sheets
+    file = pd.ExcelFile(path)
+    sheets = file.sheet_names
+
+    # Init output dictionary, with key = str(objective name),
+    #   value = tuple(list(pd.DataFrame), list(dates), list(wavelengths), float(interval))
+    out_dict = {}
+
+    # Open the full sheet to identify extra info
+    for sheet in sheets:
+        df = pd.read_excel(file, sheet_name=sheet)
+        # Find the power unit (if None -> no measurements for this sheet) ####
+        # Find the cell (first col) that startswith "All values" to identify unit
+        first_col = df.iloc[:, 0]
+        info = first_col[
+            first_col.astype(str).str.startswith("All values", na=False)
+        ]
+        info = info.iloc[0] if not info.empty else None
+        if info is None:
+            # Skip this sheet
+            continue
+        power_unit = str(info).split(",")[0].split(" ")[-1]
+
+        # Get the Date              ##########################################
+        # Date is the column headers (col H / 8th col)
+        date = df.columns[7]
+        # The date may be read already as date time object
+        if str(date).startswith("da"):
+            # Date is missing...
+            date = "date-missing"
+        # If date is already a datetime object - DONT trust it
+        # FIXME it is not really reliable how excel writes date formats
+        elif isinstance(date, datetime):
+            # Reading dateformat may be wrong in most cases (day and month switched)
+            # I saw that month and day may be switched
+            date = "date-missing"
+        else:
+            # Convert the date string from dd-mm-yyyy to YYYYmmdd
+            # Attention the string format may be different per PC (found dd/mm/YY) currently not checked
+            try:
+                date = datetime.strptime(date, "%d-%m-%Y").strftime("%Y%m%d")
+            except ValueError:
+                # Could not parse date (with expected format)
+                date = "date-missing"
+
+        # Identify the row that starts with "Time"
+        row_idx = df.iloc[:, 0].astype(str).str.startswith("Time", na=False)
+        row_idx = df.index[row_idx][0] if row_idx.any() else None
+        if row_idx is None:
+            # Probably the file is wrong!
+            raise NotImplementedError(
+                "File does not seem to be the expected NIS JOBs file."
+            )
+
+        # Identify the objective name
+        objective = df.iloc[row_idx - 2, 0]
+
+        # Create the power measurement table        ##########################
+        # Get the headers
+        headers = list(df.iloc[row_idx + 1])
+        headers[0] = "Time (s)"  # First header is nan by default
+        # Rename "xxx nm" to "xxx"
+        headers = [int(x.split(" ")[0]) if "nm" in x else x for x in headers]
+
+        # Remove unnecessary first rows
+        df = df.iloc[row_idx + 1 :]
+        # Rename headers, then drop the headers row
+        df.columns = headers
+        df = df.iloc[1:]
+        df = df.reset_index(drop=True)
+
+        # Drop columns that start with "Wavelength"
+        cols = [x for x in df.columns if str(x).startswith("Wavelength")]
+        df = df.drop(columns=cols)
+
+        # Identify the measurement interval     ##############################
+        interval = round(get_delta_t_median(df["Time (s)"]), 0)
+
+        # Reset the time columns (starting at 0 and incrementing by the interval)
+        df["Time (s)"] = np.arange(
+            0, int(interval) * len(df), int(interval), dtype=float
+        )
+
+        # Split the dataframe into ones per wavelength
+        sheet_dfs = []
+        sheet_waves = list(df.columns[1:])
+        sheet_dates = [date] * len(sheet_waves)
+
+        for wave in sheet_waves:
+            cur_df = df[["Time (s)", wave]]
+            cur_df.rename(
+                columns={wave: f"Power ({power_unit})"}, inplace=True
+            )
+            cur_df = convert_power_column(cur_df)
+            sheet_dfs.append(cur_df)
+
+        # Save to the results dictionary
+        if objective in out_dict.keys():
+            # In theory this should not happen, unless the microscope has twice the same one
+            raise RuntimeError(
+                f"File contains multiple sheets for the same objective: {objective}"
+            )
+        out_dict[objective] = (sheet_dfs, sheet_dates, sheet_waves, interval)
+
+    return out_dict
 
 
 def get_long_term_power_measurement_thorlabs(

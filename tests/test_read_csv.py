@@ -236,5 +236,49 @@ def test_read_multi_long_term_thorlabs():
         rc.read_multi_long_term_thorlabs(paths)
 
 
+def test_get_long_term_power_measurement_nis():
+    """Test the get_long_term_power_measurement_nis() function."""
+    dir = (
+        Path(__file__).parents[1]
+        / "example_files/power_long_short_term_thorlabs_examples/"
+    )
+
+    path = str(dir / "NIS_automation_ShortStabilityOutput_example.xlsx")
+
+    data = rc.get_long_term_power_measurement_nis(str(path))
+    assert len(data.keys()) == 1
+    objective = "PLAN APO λD 10x OFN25 DIC N1"
+    assert objective in data.keys()
+    num_waves = len(data[objective][2])
+    assert num_waves == 5, f"Expected 5 wavelengths but got {num_waves}."
+    date = data[objective][1][0]
+    assert date == "date-missing"
+
+    with pytest.raises(IOError, match=r"Only string paths"):
+        rc.get_long_term_power_measurement_nis(Path(path))
+
+    with pytest.raises(NotImplementedError, match=r"Reading NIS JOBs power"):
+        rc.get_long_term_power_measurement_nis("./not_an_Excel_file.csv")
+
+    # Check for RuntimeError, when same objective on multiple sheets
+    dir = Path(__file__).parents[1] / "tests/test_files"
+    path = dir / "NIS_auto_short_term_duplicate_objective.xlsx"
+    with pytest.raises(
+        RuntimeError,
+        match=r"File contains multiple sheets for the same objective",
+    ):
+        rc.get_long_term_power_measurement_nis(str(path))
+
+    # Test xlsx file with multiple objectives
+    path = dir / "NIS_auto_short_term_multiObjective.xlsx"
+    data = rc.get_long_term_power_measurement_nis(str(path))
+    assert len(data) == 3
+    assert "PLAN APO λD 10x OFN25 DIC N1" in data.keys()
+    assert "PLAN APO λD 20x OFN25 DIC N1" in data.keys()
+    assert "PLAN APO λD 30x OFN25 DIC N1" in data.keys()
+    assert num_waves == 5
+    assert data[objective][1][0] == "date-missing"
+
+
 if __name__ == "__main__":
     pass
