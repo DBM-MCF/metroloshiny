@@ -117,7 +117,7 @@ def get_long_term_power_measurement_nis(path: str) -> dict:
 
     Raises
     ------
-    IOError
+    TypeError
         - If pah is not a str
     NotImplementedError
         - If not an .xlsx file
@@ -127,7 +127,7 @@ def get_long_term_power_measurement_nis(path: str) -> dict:
     """
     # Sanity test
     if not isinstance(path, str):
-        raise IOError("Only string paths are supported.")
+        raise TypeError("Only string paths are supported.")
     # Only support csv files
     if not path.endswith(".xlsx"):
         raise NotImplementedError(
@@ -219,7 +219,7 @@ def get_long_term_power_measurement_nis(path: str) -> dict:
 
         # Split the dataframe into ones per wavelength
         sheet_dfs = []
-        sheet_waves = list(df.columns[1:])
+        sheet_waves = [int(x) for x in df.columns[1:]]
         sheet_dates = [date] * len(sheet_waves)
 
         for wave in sheet_waves:
@@ -283,12 +283,16 @@ def get_long_term_power_measurement_thorlabs(
     return df, acqui_date, wave, interval
 
 
-def read_multi_long_term_thorlabs(
+def read_multi_long_term_files(
     paths: list[str],
-) -> tuple[list, list, list, float]:
-    """Read multiple long term power measurements from Thorlabs.
+) -> dict[str, tuple[list[pd.DataFrame], list[str], list[int], float]]:
+    """Read multiple long term power measurements.
 
-    Checks if all files have the same interval.
+    Implemented for:
+    - NIS automated xlsx files
+    - CSV files from thorlabs
+
+    Checks if all (csv) files have the same interval.
 
     Parameters
     ----------
@@ -297,22 +301,48 @@ def read_multi_long_term_thorlabs(
 
     Returns
     -------
-    list[pd.DataFrame]
-        DataFrame per file, with columns
-        - Time (s)
-        - Power (wM)
-    list[str]
-        List of dates per file
-    list[int]
-        List of wavelengths per file in nm
-    float
-        Measurement interval in seconds
+    dict
+        with key = objective name (or "No selection available" if unknown) and values = tuple of
+        - list[pd.DataFrame] DataFrame per "file", with columns: Time (s) and Power (wM)
+        - list[str] List of dates per "file"
+        - list[int] List of wavelengths per "file" in nm
+        - float Measurement interval in seconds
 
     Raises
     ------
+    IOError
+        If paths are a mix of csv and xlsx files.
+    NotImplementedError
+        If multiple xlsx files selected.
+    TypeError
+        If the paths parameter is not a list.
     ValueError
         If files do not have all the same interval value.
     """
+    # Sanity check
+    if not isinstance(paths, list):
+        raise TypeError(
+            f"The paths parameter must be a list of strings. Got <{type(paths)}>."
+        )
+
+    # Do not allow a mix of csv and xlsx files
+    xlsx_file = False
+    csv_file = False
+    for f in paths:
+        if f.endswith(".xlsx"):
+            xlsx_file = True
+        if f.endswith(".csv"):
+            csv_file = True
+
+    if xlsx_file and csv_file:
+        raise IOError("Cannot read a mix of .xlsx and .csv files.")
+
+    # Read the xlsx thorlabs file
+    if xlsx_file:
+        if len(paths) > 1:
+            raise NotImplementedError("Multiple .xlsx files not supported.")
+        return get_long_term_power_measurement_nis(paths[0])
+
     dfs = []
     dates = []
     waves = []
@@ -329,7 +359,8 @@ def read_multi_long_term_thorlabs(
             raise ValueError(
                 f"Files do not have matching measuring intervals. Got {i} and {interval} seconds."
             )
-    return dfs, dates, waves, interval
+
+    return {"Unknown objective": (dfs, dates, waves, interval)}
 
 
 def read_thorlabs_metadata(path: str, skip_interval: bool = False) -> tuple:

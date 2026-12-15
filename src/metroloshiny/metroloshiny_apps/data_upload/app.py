@@ -1,3 +1,4 @@
+from datetime import date
 from pathlib import Path
 from typing import TYPE_CHECKING, Optional, Union
 
@@ -31,7 +32,7 @@ from metroloshiny.utils.omero_utils import (
 from metroloshiny.utils.plot_utils import no_data_seaborn
 from metroloshiny.utils.read_csv import (
     get_power_measurement,
-    read_multi_long_term_thorlabs,
+    read_multi_long_term_files,
 )
 from metroloshiny.utils.read_file import (
     check_upload_password,
@@ -57,6 +58,10 @@ sheet_doc = load_doc(dev_local_file=use_dev_local_file)
 #       - PSF/bead images have tags = beads, psf
 #       - Argolight images have tags = fwhm, argolight
 # TODO: notification to reload the page after successful uploads? (to repopulate drop-downs)
+
+# TODO: After upload show info whether the data is far of from its usual values -> indicate problem early on!
+
+# TODO: implement automated short/long term xlsx
 
 # Variables         ----------------------------------------------------------
 path_data = get_data_folder()
@@ -265,6 +270,8 @@ with ui.nav_panel(title="Data Upload"):
                             file_name_info,
                             ui.div(style="margin-top: 20px;"),
                             csv_remove_low_vals,
+                            override_date_multi_csv,
+                            multi_csv_objective_selection,
                             ui.div(style="margin-top: 20px;"),
                         )
 
@@ -651,12 +658,121 @@ def preview_multi_long_term_power_measurements():
 
 
 @reactive.calc
+def read_multi_csv_files() -> Optional[dict]:
+    """Read multiple files for multi csv tab.
+
+    Based on input.multi_csv_file_selector() changes.
+
+    Returns
+    -------
+    Optional[dict]
+        keys = objective name or "Unknown objective" if not available.
+        values = tuple of:
+        - Optional[list[pd.DataFrame]]
+            List of DataFrames for long term power measurements
+        - Optional[list[str]]
+            List of dates (YYYYMMDD)
+        - Optional[list[int]]
+            List of wavelengths in nm
+        - Optional[float]
+            Measurement interval in second
+    """
+    files = input.multi_csv_file_selector()
+    if not files:
+        return None
+
+    # Read the data (dict of "objective-name", data-tuple)
+    if input.category() == "Long term power":
+        try:
+            paths = [x["datapath"] for x in files]
+            return read_multi_long_term_files(paths)
+        except Exception as err:
+            ui.notification_show(
+                f"Error: {err}", type="error", id="read_multi_csv"
+            )
+            return None
+    else:
+        # TODO implement also other categories
+        # Currently give only a warning
+        ui.notification_show(
+            f"CSV upload for {input.category()} is not implemented!",
+            type="error",
+        )
+        return None
+
+
+@reactive.effect
+@reactive.event(read_multi_csv_files)
+def update_objective_field_multi_csv():
+    """Update the objective choices for multi csv.
+
+    Upon data reading, sets the objective choices,
+    and if possible also the date overwrite field.
+    """
+    data = read_multi_csv_files()
+
+    if data is None:
+        ui.update_select(
+            "multi_csv_objective_selection", choices=["No selection available"]
+        )
+        return
+
+    # For measurements for multiple objectives (NIS automation xlsx), make custom choices
+    if len(data) > 1:
+        choices = ["Please select"]
+        for o in data.keys():
+            choices.append(o)
+        ui.update_select(
+            "multi_csv_objective_selection",
+            choices=choices,
+            selected=choices[0],
+        )
+    # Only one objective (multi csv, or NIS automation with 1 objective)
+    else:
+        choices = list(data.keys())
+        ui.update_select(
+            "multi_csv_objective_selection",
+            choices=choices,
+            selected=choices[0],
+        )
+
+
+@reactive.effect
+@reactive.event(input.multi_csv_objective_selection)
+def update_date_field_multi_csv():
+    """Update the date overwrite field for multi csv."""
+    data = read_multi_csv_files()
+    obj = input.multi_csv_objective_selection()
+
+    # Field not ready, nothing loaded yet, or no selection made
+    if obj in [None, "No selection available", "Please select"]:
+        # Reset the date
+        ui.update_date("override_date_multi_csv", value=date.today())
+        return
+
+    # Otherwise, get the possible (dates)
+    _, dates, _, _ = data[obj]
+
+    # Just try using the first possible date
+    unique_dates = np.unique(np.asarray(dates))
+    for d in unique_dates:
+        if check_if_date(d):
+            print(f"picked the date <{d}> out of {unique_dates}")
+            ui.update_date("override_date_multi_csv", value=d)
+            return
+
+    # If no date could be found (e.g. got "missing-date"), just set today and warn
+    ui.update_date("override_date_multi_csv", value=date.today())
+    msg = "The measurement date could not be identified and was set to today!"
+    ui.notification_show(msg, type="warning", id="multi_csv_date_update")
+
+
+@reactive.calc
 def load_multi_csv_data():
     """Load multiple csv files to memory.
 
-    Based on input.multi_csv_file_selector() changes.
-    Loads multiple CSVs, is category dependent,
-    and returns 4 elements.
+    Readies the data for visualisation and upload.
+    Very specific for the long/short term power uploads.
 
     Returns
     -------
@@ -669,36 +785,32 @@ def load_multi_csv_data():
     Optional[float]
         Measurement interval in second
     """
-    files = input.multi_csv_file_selector()
+    # Get the data
+    data = read_multi_csv_files()
+    obj = input.multi_csv_objective_selection()
+    date = input.override_date_multi_csv()
     min_val = input.csv_remove_low_vals()
-    if not files:
+
+    # If any of them is none, it's not ready yet
+    if None in [data, obj, date, min_val]:
         return None, None, None, None
 
-    if input.category() == "Long term power":
-        try:
-            paths = [x["datapath"] for x in files]
-            # Filter by min value!
-            dfs, dates, waves, interval = read_multi_long_term_thorlabs(paths)
-            filtered_dfs = []
-            for df in dfs:
-                _df = pd.DataFrame(df).copy()
-                _df = _df[_df[["Power (mW)"]].gt(min_val).any(axis="columns")]
-                filtered_dfs.append(_df)
-            return filtered_dfs, dates, waves, interval
-        except Exception as err:
-            ui.notification_show(
-                f"Error: {err}", type="error", id="load_multi_csv"
-            )
-            return None, None, None, None
+    # Convert date to str yyyymmdd
+    date = date.strftime("%Y%m%d")
 
-    else:
-        # TODO implement also other categories
-        # Currently give only a warning
-        ui.notification_show(
-            f"CSV upload for {input.category()} is not implemented!",
-            type="error",
-        )
-        return None, None, None, None
+    # Try to get the data
+    if obj in data.keys():
+        dfs, _, waves, interval = data[obj]
+        # Filter by min value!
+        filtered_dfs = []
+        for df in dfs:
+            _df = pd.DataFrame(df).copy()
+            _df = _df[_df[["Power (mW)"]].gt(min_val).any(axis="columns")]
+            filtered_dfs.append(_df)
+        # Give the same date to all data
+        return filtered_dfs, [date] * len(dfs), waves, interval
+
+    return None, None, None, None
 
 
 @reactive.calc
@@ -2029,12 +2141,7 @@ omero_upload_btn = ui.input_action_button(
 )
 
 # CSV data upload elements      #################
-multi_csv_file_selector = ui.input_file(
-    "multi_csv_file_selector",
-    "Select multiple .csv files",
-    multiple=True,
-    accept=[".csv"],
-)
+
 csv_file_selector = ui.input_file(
     "csv_file_selector",
     "Choose a .csv or .xlsx file",
@@ -2059,6 +2166,15 @@ csv_table_checked = ui.input_checkbox(
     "csv_table_checked", "Checked and ready for upload?", False
 )
 csv_upload_btn = ui.input_action_button("csv_upload_btn", "Upload CSV data")
+
+# Multi CSV data upload elements      #################
+
+multi_csv_file_selector = ui.input_file(
+    "multi_csv_file_selector",
+    "Select multiple .csv files",
+    multiple=True,
+    accept=[".csv", ".xlsx"],
+)
 csv_remove_low_vals = (
     ui.input_numeric(
         "csv_remove_low_vals",
@@ -2074,4 +2190,12 @@ csv_remove_low_vals = (
 )
 multi_csv_upload_btn = ui.input_action_button(
     "multi_csv_upload_btn", "Upload CSV data"
+)
+override_date_multi_csv = ui.input_date(
+    "override_date_multi_csv", "Override the date?", format="yyyymmdd"
+)
+multi_csv_objective_selection = ui.input_select(
+    "multi_csv_objective_selection",
+    "Select an objective measurement",
+    choices=["No selection available"],
 )

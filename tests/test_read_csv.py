@@ -207,8 +207,8 @@ def test_get_long_term_power_measurement_thorlabs():
     assert inter == 30
 
 
-def test_read_multi_long_term_thorlabs():
-    """Test the read_multi_long_term_thorlabs() function."""
+def test_read_multi_long_term_files():
+    """Test the read_multi_long_term_files() function."""
     dir = (
         Path(__file__).parents[1]
         / "example_files/power_long_short_term_thorlabs_examples/"
@@ -218,7 +218,8 @@ def test_read_multi_long_term_thorlabs():
         str(dir / "example_Short_Stability_355nm_d20261007.csv"),
         str(dir / "example_Short_Stability_470nm_d20261007.csv"),
     ]
-    dfs, dates, waves, interval = rc.read_multi_long_term_thorlabs(paths)
+    data = rc.read_multi_long_term_files(paths)
+    dfs, dates, waves, interval = data[next(iter(data))]
     assert len(dfs) == 2
     assert "20261007" in dates
     assert len(dates) == 2
@@ -233,7 +234,33 @@ def test_read_multi_long_term_thorlabs():
         ValueError,
         match=r"Files do not have matching measuring intervals. Got *",
     ):
-        rc.read_multi_long_term_thorlabs(paths)
+        rc.read_multi_long_term_files(paths)
+
+    # Check for IOError for mix of csv and xlsx files
+    paths.append(str(dir / "NIS_automation_ShortStabilityOutput_example.xlsx"))
+    with pytest.raises(IOError, match=r"Cannot read a mix"):
+        rc.read_multi_long_term_files(paths)
+
+    # Check NotImplementedError for multiple xlsx files
+    dir = Path(__file__).parents[1] / "tests/test_files"
+    paths = [
+        str(dir / "NIS_auto_short_term_duplicate_objective.xlsx"),
+        str(dir / "NIS_auto_short_term_multiObjective.xlsx"),
+    ]
+    with pytest.raises(NotImplementedError, match=r"Multiple .xlsx files not"):
+        rc.read_multi_long_term_files(paths)
+
+    # Check a non list paths parameter
+    with pytest.raises(TypeError, match=r"The paths parameter must be a list"):
+        data = rc.read_multi_long_term_files(
+            str(dir / "NIS_auto_short_term_multiObjective.xlsx")
+        )
+    # Test xlsx implementation (NIS automation)
+    data = rc.read_multi_long_term_files(
+        [str(dir / "NIS_auto_short_term_multiObjective.xlsx")]
+    )
+    assert len(data) == 3
+    # The rest is tested int he specific get_long_term_power_measurement_nis() function
 
 
 def test_get_long_term_power_measurement_nis():
@@ -254,7 +281,7 @@ def test_get_long_term_power_measurement_nis():
     date = data[objective][1][0]
     assert date == "date-missing"
 
-    with pytest.raises(IOError, match=r"Only string paths"):
+    with pytest.raises(TypeError, match=r"Only string paths"):
         rc.get_long_term_power_measurement_nis(Path(path))
 
     with pytest.raises(NotImplementedError, match=r"Reading NIS JOBs power"):
