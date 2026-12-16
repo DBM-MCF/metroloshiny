@@ -1,0 +1,20 @@
+Optical Power Monitor
+6.5.5217.15
+Delimiter Used: , ','
+
+Start of Measurement , 11/25/2026 07:22:38
+Sample Interval , 10 s
+, PM100D 701683
+Type, PM100D
+Serialnumber, P0016663
+Sensor, S170C
+SensorSerialnumber, 701683
+Wavelength / Responsivity, 350 nm
+
+,,,PM100D 701683,
+Samples ,Date (MM/dd/yyyy) ,Time of day (hh:mm:ss) ,Power (W),
+0, 11/25/2026, 07:22:38.190,4.5109E-06
+1, 11/25/2026, 07:22:48.525,0.0018381
+2, 11/25/2026, 07:22:58.554,0.0045405
+3, 11/25/2026, 07:23:08.576,0.010997
+4, 11/25/2026, 07:23:18.603,0.020223

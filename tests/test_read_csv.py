@@ -49,6 +49,11 @@ def test_read_thorlabs_csv():
     with pytest.raises(IOError, match="Only string paths are supported\\."):
         rc.read_thorlabs_csv(path)
 
+    # Test an older Thorlabs version csv (comma separated instead of ";")
+    test_dir = Path(__file__).parents[1] / "tests" / "test_files"
+    path = str(test_dir / "thorlabs_PowerAtObjective_commaSep.csv")
+    rc.read_thorlabs_csv(path)
+
 
 def test_read_nis_job_xlsx():
     """Test reading Tom's NIS JOB excel file."""
@@ -166,6 +171,20 @@ def test_read_thorlabs_metadata():
     assert wavelength == 560
     assert start == datetime(2026, 10, 22, 6, 18, 34)
     assert interval == 30.0, f"Interval was {interval} instead of '2.0'"
+    assert d_format == "%m/%d/%Y"
+    assert t_format == "%H:%M:%S"
+
+    # Test an older Thorlabs version csv (comma separated instead of ";")
+    test_dir = Path(__file__).parents[1] / "tests" / "test_files"
+    path = str(test_dir / "thorlabs_PowerAtObjective_commaSep.csv")
+    delimiter, line, wavelength, start, interval, d_format, t_format = (
+        rc.read_thorlabs_metadata(path)
+    )
+    assert delimiter == ","
+    assert line == 12
+    assert wavelength == 350
+    assert start == datetime(2026, 11, 25, 7, 22, 38)
+    assert interval == 10.0
     assert d_format == "%m/%d/%Y"
     assert t_format == "%H:%M:%S"
 

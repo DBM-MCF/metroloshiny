@@ -431,7 +431,7 @@ def read_thorlabs_metadata(path: str, skip_interval: bool = False) -> tuple:
                 start_time = line.split(" ")[-1]
             # Identify the interval
             if line.startswith("Sample Interval"):
-                interval = line.split(";")[-1]
+                interval = line
             # Find the first data line & remember header for date/time formats
             if line.startswith("Samples"):
                 first_line = i - 2
@@ -476,6 +476,7 @@ def read_thorlabs_metadata(path: str, skip_interval: bool = False) -> tuple:
         )
 
     # Parse the measurement interval
+    interval = interval.split(delimiter)[-1]
     interval = interval.strip(" ")
     interval_unit = interval.split(" ")[1]
     try:
@@ -524,7 +525,7 @@ def read_thorlabs_csv(path: str) -> pd.DataFrame:
     """
     # Get the relevant metadata from the csv file (may raise exceptions)
     delimiter, first_line, wavelength, _date, _, _, _ = read_thorlabs_metadata(
-        path
+        path, skip_interval=True
     )
 
     # Convert csv to dataframe
